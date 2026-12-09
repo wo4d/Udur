@@ -1,0 +1,20 @@
+ATOMI - UPDATED BUILD FILES
+
+এই ZIP extract করলে Udur repository-র root-এ নিচের ফাইলগুলো বসবে:
+- apply_atomi.py
+- apply_atomi_extra.py
+- atomi-logo.jpg.b64
+- .github/workflows/atomi-build.yml
+
+Termux:
+cd ~
+cd Udur
+unzip -o ~/storage/downloads/Atomi-Udur-Build.zip -d .
+git add .
+git commit -m "Add Atomi Android build workflow"
+git push
+
+Push হলে GitHub Actions-এ Atomi Android Build শুরু হবে।
+Actions > Atomi Android Build > চলমান run > Artifacts থেকে Atomi-Android-and-Source ZIP ডাউনলোড করবে।
+
+নোট: Build source-এর সাথে compatibility না থাকলে workflow failure দেখাবে; তখন Actions log দেখে ঠিক করতে হবে।

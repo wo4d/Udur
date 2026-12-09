@@ -1,0 +1,129 @@
+name: Atomi Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Atomi APK and source code
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out this Atomi builder repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: builder
+          persist-credentials: false
+
+      - name: Check out Metrolist source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MetrolistGroup/Metrolist
+          ref: main
+          path: source
+          fetch-depth: 1
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply Atomi customizations
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp ../builder/apply_atomi.py ./apply_atomi.py
+          cp ../builder/apply_atomi_extra.py ./apply_atomi_extra.py
+          cp ../builder/atomi-logo.jpg.b64 ./atomi-logo.jpg.b64
+          python3 ./apply_atomi.py
+          python3 ./apply_atomi_extra.py
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Prepare Gradle for CI
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed '/^org.gradle.java.home=/d' gradle.properties > gradle.properties.tmp
+          mv gradle.properties.tmp gradle.properties
+          chmod +x ./gradlew
+          echo 'SENTRY_IGNORE_ERRORS=true' >> "$GITHUB_ENV"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+
+      - name: Install Android platform tools
+        working-directory: source
+        shell: bash
+        run: android --sdk="$ANDROID_HOME" --no-metrics sdk install platform-tools < <(yes)
+
+      - name: Build Android debug APK
+        working-directory: source
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ''
+          LASTFM_API_KEY: ''
+          LASTFM_SECRET: ''
+          LYPRIO_BASE_URL: ''
+          LYPRIO_HMAC_KEY: ''
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleDebug --no-daemon --max-workers=2 \
+            "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Prepare Atomi APK and full customized source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          import zipfile
+
+          root = Path.cwd()
+          apk_dir = root / "source/androidApp/build/outputs/apk/debug"
+          apks = sorted(apk_dir.glob("*.apk"))
+          if not apks:
+              raise SystemExit(f"No APK found in {apk_dir}")
+          shutil.copy2(apks[0], root / "Atomi.apk")
+
+          source = root / "source"
+          output = root / "Atomi-source-code.zip"
+          excluded = {".git", ".gradle", ".kotlin", "build"}
+          with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+              for path in source.rglob("*"):
+                  if not path.is_file():
+                      continue
+                  relative = path.relative_to(source)
+                  if any(part in excluded for part in relative.parts):
+                      continue
+                  archive.write(path, Path("Atomi") / relative)
+          print(f"APK: {root / 'Atomi.apk'} ({(root / 'Atomi.apk').stat().st_size} bytes)")
+          print(f"Source: {output} ({output.stat().st_size} bytes)")
+          PY
+
+      - name: Upload Atomi APK and source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Atomi-Android-and-Source
+          path: |
+            Atomi.apk
+            Atomi-source-code.zip
+          if-no-files-found: error
+          retention-days: 7
