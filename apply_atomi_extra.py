@@ -40,16 +40,18 @@ try:
     logo = base64.b64decode(asset.read_text(encoding="ascii").strip(), validate=True)
 except Exception as exc:
     raise SystemExit(f"Invalid Atomi logo data: {exc}")
-if not logo.startswith(bytes((0xFF, 0xD8, 0xFF))):
-    raise SystemExit("Atomi logo is not a JPEG.")
+if not (logo.startswith(bytes((0xFF, 0xD8, 0xFF))) or (logo.startswith(b"RIFF") and logo[8:12] == b"WEBP")):
+    raise SystemExit("Atomi logo is not a supported JPEG or WebP image.")
 
-launcher = ROOT / "androidApp/src/main/res/drawable-nodpi/atomi_logo.jpg"
+# Preserve the supplied image format so Android can decode it correctly.
+ext = "webp" if logo.startswith(b"RIFF") else "jpg"
+launcher = ROOT / f"androidApp/src/main/res/drawable-nodpi/atomi_logo.{ext}"
 launcher.parent.mkdir(parents=True, exist_ok=True)
 launcher.write_bytes(logo)
 
 shared_drawable = ROOT / "shared/src/commonMain/composeResources/drawable"
 old_logo = shared_drawable / "logo.png"
-new_logo = shared_drawable / "logo.jpg"
+new_logo = shared_drawable / f"logo.{ext}"
 if not shared_drawable.is_dir() or not old_logo.is_file():
     raise SystemExit("Could not locate the shared About-screen logo.")
 old_logo.unlink()
